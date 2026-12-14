@@ -133,6 +133,19 @@ func TestEpisodeNameTemplate(t *testing.T) {
 	assert.Equal(t, "2026-02-08_My_Video_Title_abc123.mp4", EpisodeName(cfg, episode))
 }
 
+func TestEpisodeNameDefaultTemplateKeepsIDSeparators(t *testing.T) {
+	for _, id := range []string{"_YVIEXO90-4", "-toOuqB_Q6E", "abc_", "abc-"} {
+		for _, template := range []string{"", "{{id}}"} {
+			cfg := &Config{ID: "test", Format: model.FormatAudio, FilenameTemplate: template}
+			assert.Equal(t, id+".mp3", EpisodeName(cfg, &model.Episode{ID: id}))
+		}
+	}
+
+	// Custom templates still trim leading and trailing separators.
+	cfg := &Config{ID: "test", Format: model.FormatAudio, FilenameTemplate: "{{title}}"}
+	assert.Equal(t, "Title.mp3", EpisodeName(cfg, &model.Episode{ID: "x", Title: "-Title_"}))
+}
+
 func TestValidateFilenameTemplate(t *testing.T) {
 	assert.NoError(t, ValidateFilenameTemplate(""))
 	assert.NoError(t, ValidateFilenameTemplate("{{pub_date}}_{{title}}_{{id}}"))
