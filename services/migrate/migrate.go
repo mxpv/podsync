@@ -71,7 +71,12 @@ func (s *Service) Run(ctx context.Context) (*Result, error) {
 				return errors.Wrapf(newErr, "failed to stat target file %q", newPath)
 			}
 
-			if _, legacyErr := s.fs.Size(ctx, legacyPath); legacyErr != nil {
+			_, legacyErr := s.fs.Size(ctx, legacyPath)
+			if os.IsNotExist(legacyErr) {
+				legacyPath = fmt.Sprintf("%s/%s", feedID, feed.TrimmedEpisodeName(cfg, episode))
+				_, legacyErr = s.fs.Size(ctx, legacyPath)
+			}
+			if legacyErr != nil {
 				if os.IsNotExist(legacyErr) {
 					result.MissingOld++
 					return nil

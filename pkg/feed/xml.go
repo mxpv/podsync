@@ -205,6 +205,12 @@ func LegacyEpisodeName(feedConfig *Config, episode *model.Episode) string {
 	return fmt.Sprintf("%s.%s", episode.ID, episodeExtension(feedConfig))
 }
 
+// TrimmedEpisodeName returns the name used by releases that trimmed leading and trailing
+// separators from the default "{{id}}" template.
+func TrimmedEpisodeName(feedConfig *Config, episode *model.Episode) string {
+	return fmt.Sprintf("%s.%s", sanitizeFilename(episode.ID, true), episodeExtension(feedConfig))
+}
+
 // enclosureMIMEOverrides maps custom format extensions that have no
 // itunes.EnclosureType to the MIME type written to the feed.
 var enclosureMIMEOverrides = map[string]string{
