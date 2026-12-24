@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/iotest"
 
@@ -66,6 +67,42 @@ func TestLocal_CreateFailedCopy(t *testing.T) {
 
 	// No temporary files are left
 	entries, err := os.ReadDir(filepath.Join(tmpDir, "1"))
+	assert.NoError(t, err)
+	assert.Len(t, entries, 1)
+}
+
+func TestLocal_CreateLongName(t *testing.T) {
+	stor, err := NewLocal(t.TempDir(), false, false)
+	assert.NoError(t, err)
+
+	name := strings.Repeat("a", 251) + ".mp3"
+	_, err = stor.Create(testCtx, name, bytes.NewBufferString("episode"))
+	assert.NoError(t, err)
+
+	size, err := stor.Size(testCtx, name)
+	assert.NoError(t, err)
+	assert.EqualValues(t, 7, size)
+}
+
+func TestLocal_CreateWhileOpen(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	stor, err := NewLocal(tmpDir, false, false)
+	assert.NoError(t, err)
+	_, err = stor.Create(testCtx, "feed.xml", bytes.NewBufferString("old feed"))
+	assert.NoError(t, err)
+
+	reader, err := stor.Open("feed.xml")
+	assert.NoError(t, err)
+	defer reader.Close()
+
+	_, err = stor.Create(testCtx, "feed.xml", bytes.NewBufferString("new"))
+	assert.NoError(t, err)
+	data, err := os.ReadFile(filepath.Join(tmpDir, "feed.xml"))
+	assert.NoError(t, err)
+	assert.Equal(t, "new", string(data))
+
+	entries, err := os.ReadDir(tmpDir)
 	assert.NoError(t, err)
 	assert.Len(t, entries, 1)
 }
