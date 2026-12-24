@@ -82,17 +82,35 @@ func (l *Local) Create(_ctx context.Context, name string, reader io.Reader) (int
 	return written, nil
 }
 
-func (l *Local) copyFile(source io.Reader, destinationPath string) (int64, error) {
-	dest, err := os.Create(destinationPath)
+// copyFile writes to a temporary file and renames it when it is complete. A failed or interrupted
+// copy must not leave a partial file at destinationPath, the updater treats any file it finds there
+// as a downloaded episode.
+func (l *Local) copyFile(source io.Reader, destinationPath string) (_ int64, err error) {
+	tempPath := destinationPath + ".tmp"
+
+	dest, err := os.Create(tempPath)
 	if err != nil {
 		return 0, errors.Wrap(err, "failed to create destination file")
 	}
 
-	defer dest.Close()
+	defer func() {
+		if err != nil {
+			dest.Close()
+			os.Remove(tempPath)
+		}
+	}()
 
 	written, err := io.Copy(dest, source)
 	if err != nil {
 		return 0, errors.Wrap(err, "failed to copy data")
+	}
+
+	if err := dest.Close(); err != nil {
+		return 0, errors.Wrap(err, "failed to close destination file")
+	}
+
+	if err := os.Rename(tempPath, destinationPath); err != nil {
+		return 0, errors.Wrap(err, "failed to rename destination file")
 	}
 
 	return written, nil
