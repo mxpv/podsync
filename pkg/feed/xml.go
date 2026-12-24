@@ -205,6 +205,12 @@ func LegacyEpisodeName(feedConfig *Config, episode *model.Episode) string {
 	return fmt.Sprintf("%s.%s", episode.ID, episodeExtension(feedConfig))
 }
 
+// TrimmedEpisodeName returns the name used by releases that trimmed leading and trailing
+// separators from the default "{{id}}" template.
+func TrimmedEpisodeName(feedConfig *Config, episode *model.Episode) string {
+	return fmt.Sprintf("%s.%s", sanitizeFilename(episode.ID, true), episodeExtension(feedConfig))
+}
+
 // enclosureMIMEOverrides maps custom format extensions that have no
 // itunes.EnclosureType to the MIME type written to the feed.
 var enclosureMIMEOverrides = map[string]string{
@@ -261,9 +267,11 @@ func EpisodeBaseName(feedConfig *Config, episode *model.Episode) string {
 		return replacements[match[1]]
 	})
 
-	name := sanitizeFilename(rendered)
+	// The default template yields the raw episode ID, which may legitimately start or end with
+	// "_" or "-" (YouTube IDs do). Trimming those would rename files stored before templates existed.
+	name := sanitizeFilename(rendered, template != defaultFilenameTemplate)
 	if name == "" {
-		name = sanitizeFilename(episode.ID)
+		name = sanitizeFilename(episode.ID, true)
 	}
 	if name == "" {
 		name = "episode"
@@ -327,10 +335,12 @@ func normalizeExtension(extension string) string {
 	return strings.ToLower(normalized)
 }
 
-func sanitizeFilename(value string) string {
+func sanitizeFilename(value string, trimSeparators bool) string {
 	cleaned := strings.TrimSpace(value)
 	cleaned = invalidFilenameCharsPattern.ReplaceAllString(cleaned, "")
 	cleaned = multiWhitespacePattern.ReplaceAllString(cleaned, "_")
-	cleaned = strings.Trim(cleaned, "._- ")
+	if trimSeparators {
+		cleaned = strings.Trim(cleaned, "._- ")
+	}
 	return cleaned
 }

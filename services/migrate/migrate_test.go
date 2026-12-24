@@ -130,6 +130,33 @@ func TestRunMigratesLegacyFilename(t *testing.T) {
 	assert.Equal(t, 1, result.Migrated)
 }
 
+func TestRunMigratesTrimmedDefaultFilename(t *testing.T) {
+	ctx := context.Background()
+
+	storage, err := fs.NewLocal(t.TempDir(), false, false)
+	require.NoError(t, err)
+
+	tdb := newTestDB()
+	feedID := "A"
+	episode := &model.Episode{ID: "_YVIEXO90-4", Status: model.EpisodeDownloaded}
+	tdb.episodes[feedID] = map[string]*model.Episode{episode.ID: episode}
+	cfg := &feed.Config{ID: feedID, Format: model.FormatAudio}
+
+	// Name written by releases that trimmed separators from the default "{{id}}" template.
+	trimmedPath := path.Join(feedID, "YVIEXO90-4.mp3")
+	_, err = storage.Create(ctx, trimmedPath, strings.NewReader("audio-bytes"))
+	require.NoError(t, err)
+
+	result, err := New(map[string]*feed.Config{feedID: cfg}, tdb, storage, false).Run(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 1, result.Migrated)
+
+	_, err = storage.Size(ctx, path.Join(feedID, "_YVIEXO90-4.mp3"))
+	require.NoError(t, err)
+	_, err = storage.Size(ctx, trimmedPath)
+	assert.True(t, os.IsNotExist(err))
+}
+
 func TestRunDryRunDoesNotWrite(t *testing.T) {
 	ctx := context.Background()
 	tmpDir := t.TempDir()
