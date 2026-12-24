@@ -3,6 +3,7 @@ package fs
 import (
 	"context"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"net/http"
 	"os"
@@ -82,20 +83,64 @@ func (l *Local) Create(_ctx context.Context, name string, reader io.Reader) (int
 	return written, nil
 }
 
-func (l *Local) copyFile(source io.Reader, destinationPath string) (int64, error) {
-	dest, err := os.Create(destinationPath)
+// copyFile writes to a temporary file and renames it when it is complete. A failed or interrupted
+// copy must not leave a partial file at destinationPath, the updater treats any file it finds there
+// as a downloaded episode.
+func (l *Local) copyFile(source io.Reader, destinationPath string) (_ int64, err error) {
+	// The name is short, because destinationPath can already have the longest name the file system allows
+	dir, name := filepath.Split(destinationPath)
+	tempPath := filepath.Join(dir, fmt.Sprintf(".%08x.tmp", crc32.ChecksumIEEE([]byte(name))))
+
+	dest, err := os.Create(tempPath)
 	if err != nil {
 		return 0, errors.Wrap(err, "failed to create destination file")
 	}
 
-	defer dest.Close()
+	defer func() {
+		if err != nil {
+			dest.Close()
+			os.Remove(tempPath)
+		}
+	}()
 
 	written, err := io.Copy(dest, source)
 	if err != nil {
 		return 0, errors.Wrap(err, "failed to copy data")
 	}
 
+	if err := dest.Close(); err != nil {
+		return 0, errors.Wrap(err, "failed to close destination file")
+	}
+
+	if err := os.Rename(tempPath, destinationPath); err != nil {
+		// Windows does not replace a file while it is open, for example a feed which is served right now
+		if err := overwriteFile(tempPath, destinationPath); err != nil {
+			return 0, errors.Wrap(err, "failed to replace destination file")
+		}
+	}
+
 	return written, nil
+}
+
+func overwriteFile(sourcePath, destinationPath string) error {
+	source, err := os.Open(sourcePath)
+	if err != nil {
+		return err
+	}
+
+	dest, err := os.Create(destinationPath)
+	if err == nil {
+		_, err = io.Copy(dest, source)
+		if closeErr := dest.Close(); err == nil {
+			err = closeErr
+		}
+	}
+
+	source.Close()
+	if err != nil {
+		return err
+	}
+	return os.Remove(sourcePath)
 }
 
 func (l *Local) Size(_ctx context.Context, name string) (int64, error) {

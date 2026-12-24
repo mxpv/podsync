@@ -3,9 +3,12 @@ package fs
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
@@ -35,6 +38,73 @@ func TestLocal_Create(t *testing.T) {
 	stat, err := os.Stat(filepath.Join(tmpDir, "1", "test"))
 	assert.NoError(t, err)
 	assert.EqualValues(t, 5, stat.Size())
+}
+
+func TestLocal_CreateFailedCopy(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	stor, err := NewLocal(tmpDir, false, false)
+	assert.NoError(t, err)
+
+	broken := func() io.Reader {
+		return io.MultiReader(bytes.NewBufferString("new"), iotest.ErrReader(errors.New("no space left on device")))
+	}
+
+	// No partial file for a new episode
+	_, err = stor.Create(testCtx, "1/test", broken())
+	assert.Error(t, err)
+	_, err = stor.Size(testCtx, "1/test")
+	assert.True(t, os.IsNotExist(err))
+
+	// An existing file keeps its content
+	_, err = stor.Create(testCtx, "1/test", bytes.NewBufferString("complete"))
+	assert.NoError(t, err)
+	_, err = stor.Create(testCtx, "1/test", broken())
+	assert.Error(t, err)
+	data, err := os.ReadFile(filepath.Join(tmpDir, "1", "test"))
+	assert.NoError(t, err)
+	assert.Equal(t, "complete", string(data))
+
+	// No temporary files are left
+	entries, err := os.ReadDir(filepath.Join(tmpDir, "1"))
+	assert.NoError(t, err)
+	assert.Len(t, entries, 1)
+}
+
+func TestLocal_CreateLongName(t *testing.T) {
+	stor, err := NewLocal(t.TempDir(), false, false)
+	assert.NoError(t, err)
+
+	name := strings.Repeat("a", 251) + ".mp3"
+	_, err = stor.Create(testCtx, name, bytes.NewBufferString("episode"))
+	assert.NoError(t, err)
+
+	size, err := stor.Size(testCtx, name)
+	assert.NoError(t, err)
+	assert.EqualValues(t, 7, size)
+}
+
+func TestLocal_CreateWhileOpen(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	stor, err := NewLocal(tmpDir, false, false)
+	assert.NoError(t, err)
+	_, err = stor.Create(testCtx, "feed.xml", bytes.NewBufferString("old feed"))
+	assert.NoError(t, err)
+
+	reader, err := stor.Open("feed.xml")
+	assert.NoError(t, err)
+	defer reader.Close()
+
+	_, err = stor.Create(testCtx, "feed.xml", bytes.NewBufferString("new"))
+	assert.NoError(t, err)
+	data, err := os.ReadFile(filepath.Join(tmpDir, "feed.xml"))
+	assert.NoError(t, err)
+	assert.Equal(t, "new", string(data))
+
+	entries, err := os.ReadDir(tmpDir)
+	assert.NoError(t, err)
+	assert.Len(t, entries, 1)
 }
 
 func TestLocal_Size(t *testing.T) {
